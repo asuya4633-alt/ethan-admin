@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tes koneksi Appwrite</title>
+<style>
+body{margin:0;padding:16px;background:#14131f;color:#f4f3fb;font-family:system-ui,sans-serif;line-height:1.45}
+label{display:block;font-size:.8rem;color:#a09eb9;margin:6px 0 4px 6px}
+input,button{font:inherit;width:100%;padding:12px 16px;border-radius:99px;border:1px solid #34334f;background:#201f31;color:#f4f3fb;margin-bottom:6px;box-sizing:border-box}
+button{background:#ffd75e;color:#000;font-weight:700;border:0;margin-top:10px}
+pre{white-space:pre-wrap;word-break:break-word;background:#201f31;border-radius:14px;padding:12px;font-size:.85rem}
+.ok{color:#7be08a}.bad{color:#ff7a85}.warn{color:#ffb35c}
+</style>
+</head>
+<body>
+<h2>Tes koneksi Appwrite</h2>
+<pre id="info">Memuat config...</pre>
+<label>Endpoint</label><input id="ep">
+<label>Project ID (tempel di sini untuk mencoba)</label><input id="pid">
+<label>Email akun</label><input id="e" type="email">
+<label>Password</label><input id="p" type="password">
+<button id="go">Jalankan tes</button>
+<pre id="out">Isi email dan password, lalu tekan Jalankan tes.</pre>
+<script>
+var C={},out=document.getElementById("out"),$=function(i){return document.getElementById(i)};
+function log(t,c){var s=document.createElement("div");s.textContent=t;if(c)s.className=c;out.appendChild(s)}
+function checkId(){var v=$("pid").value.trim(),n=v.length,bad=/[.…\s]/.test(v);
+  $("info").textContent="Project ID: "+(v||"(kosong)")+"\nPanjang: "+n+" karakter (seharusnya 20)"+(bad?"\nADA titik atau spasi di dalamnya, ini bukan ID utuh.":"")+"\nDatabase ID: "+(C.databaseId||"-")+"\nTable ID: "+(C.tableId||"-")}
+var sc=document.createElement("script");sc.src="appwrite-config.js?t="+Date.now();
+sc.onload=sc.onerror=function(){C=window.APPWRITE_CONFIG||{};$("ep").value=C.endpoint||"https://sgp.cloud.appwrite.io/v1";$("pid").value=C.projectId||"";checkId()};
+document.body.appendChild(sc);
+$("pid").oninput=checkId;
+async function call(path,opt){
+  var h=Object.assign({"X-Appwrite-Project":$("pid").value.trim(),"Content-Type":"application/json"},opt&&opt.headers||{});
+  var r=await fetch($("ep").value.trim()+path,{method:opt&&opt.method||"GET",headers:h,body:opt&&opt.body});
+  var j={};try{j=await r.json()}catch(x){}
+  return{status:r.status,json:j}
+}
+$("go").onclick=async function(){
+  out.textContent="";
+  var id=$("pid").value.trim();
+  if(/[.…\s]/.test(id)||id.length!==20)log("Peringatan: Project ID tidak berisi 20 karakter tanpa titik. Salin ulang pakai ikon salin di Appwrite (Settings).","warn");
+  try{var v=await call("/health/version");log("1. Koneksi: OK (status "+v.status+")","ok")}
+  catch(x){log("1. Koneksi: GAGAL ("+x.message+"). Kalau Project ID sudah utuh, berarti hostname asuya4633-alt.github.io belum terdaftar di Overview > Platforms.","bad");return}
+  var s;
+  try{s=await call("/account/sessions/email",{method:"POST",body:JSON.stringify({email:$("e").value.trim(),password:$("p").value})})}
+  catch(x){log("2. Login: GAGAL ("+x.message+"). Biasanya Project ID salah atau domain belum terdaftar.","bad");return}
+  if(s.status>=200&&s.status<300){log("2. Login: BERHASIL","ok")}
+  else{log("2. Login: GAGAL status "+s.status+" - "+(s.json.message||"")+" ["+(s.json.type||"")+"]","bad");
+    if(s.json.type==="user_invalid_credentials")log("Akun belum ada atau email/password salah. Buat akun di Appwrite: Auth > Users > Create user.");
+    if(s.json.type==="general_unknown_origin")log("Hostname belum terdaftar. Tambahkan asuya4633-alt.github.io di Overview > Add platform > Web.");
+    if(s.json.type==="project_not_found")log("Project ID salah.");
+    return}
+  var h={};if(s.json.secret)h["X-Appwrite-Session"]=s.json.secret;
+  try{var d=await call("/tablesdb/"+C.databaseId+"/tables/"+C.tableId+"/rows",{headers:h});
+    if(d.status===200)log("3. Tabel data: OK","ok");
+    else{log("3. Tabel data: status "+d.status+" - "+(d.json.message||"")+" ["+(d.json.type||"")+"]","bad");
+      if(d.status===401)log("Izin tabel belum diberikan. Databases > tabel > Settings > Permissions, tambahkan role Users dengan Create, Read, Update, Delete.");
+      if(d.status===404)log("databaseId atau tableId salah, atau tabelnya belum dibuat.")}
+  }catch(x){log("3. Tabel data: GAGAL ("+x.message+")","bad")}
+};
+</script>
+</body>
+</html>
